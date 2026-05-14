@@ -3,8 +3,10 @@ import {
   Box, Grid, Card, CardContent, Typography, Chip,
   CircularProgress, Tabs, Tab, Table, TableBody,
   TableCell, TableContainer, TableHead, TableRow,
+  IconButton, Tooltip,
 } from '@mui/material';
-import { TrendingUp, TrendingDown } from '@mui/icons-material';
+import { TrendingUp, TrendingDown, ArrowBack } from '@mui/icons-material';
+import { useNavigate } from 'react-router-dom';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip as RechartsTooltip, ResponsiveContainer, Cell,
@@ -86,6 +88,7 @@ const StatCard = ({ icon, label, value, sub, color }) => (
 );
 
 export default function EtudiantMesNotes() {
+  const navigate = useNavigate();
   const [notes, setNotes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tabSemestre, setTabSemestre] = useState(0);
@@ -175,8 +178,9 @@ export default function EtudiantMesNotes() {
       <Box sx={{
         mb: 4, p: 3, borderRadius: 3, background: '#fff',
         border: '1px solid #E5E7EB',
-        display: 'flex', alignItems: 'center', gap: 2,
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2,
       }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
         <Box sx={{
           width: 56, height: 56, borderRadius: 2, background: `${C.purple}15`,
           display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.8rem',
@@ -191,6 +195,15 @@ export default function EtudiantMesNotes() {
             Suivi de vos résultats académiques
           </Typography>
         </Box>
+        </Box>
+        <Tooltip title="Retour au tableau de bord">
+          <IconButton onClick={() => navigate('/dashboard/etudiant')}
+            sx={{ width: 44, height: 44, borderRadius: '14px', background: '#F0F4FF', border: '2px solid #3B82F640', color: '#3B82F6',
+              transition: 'all 0.3s ease',
+              '&:hover': { background: '#3B82F620', transform: 'translateY(-2px)', boxShadow: '0 4px 12px #3B82F625' } }}>
+            <ArrowBack sx={{ fontSize: 20 }} />
+          </IconButton>
+        </Tooltip>
       </Box>
 
       {/* Stats */}

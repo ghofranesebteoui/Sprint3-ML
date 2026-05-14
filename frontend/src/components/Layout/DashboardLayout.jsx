@@ -4,12 +4,12 @@ import {
   Box, AppBar, Toolbar, IconButton, Typography,
   Menu, MenuItem, Drawer, List, ListItem,
   ListItemIcon, ListItemText, ListItemButton,
-  Divider, TextField, InputAdornment,
+  Divider,
   useTheme, useMediaQuery,
 } from '@mui/material';
 import {
   Menu as MenuIcon, Logout,
-  Person, ChevronLeft, Search, Message, Settings,
+  Person, ChevronLeft, Message, Settings,
 } from '@mui/icons-material';
 import { keyframes } from '@mui/material';
 import NotificationSystem from '../NotificationSystem';
@@ -63,7 +63,7 @@ export default function DashboardLayout() {
   const location  = useLocation();
   const theme     = useTheme();
   const isMobile  = useMediaQuery(theme.breakpoints.down('md'));
-  const [drawerOpen, setDrawerOpen] = useState(!isMobile);
+  const [drawerOpen, setDrawerOpen] = useState(true);
   const [anchorEl,   setAnchorEl]   = useState(null);
 
   // Connexion Socket.IO au montage du composant
@@ -95,7 +95,8 @@ export default function DashboardLayout() {
     admin: [
       { text: "Vue d'ensemble", icon: '📊', path: '/dashboard/admin'  },
       { text: 'Établissements', icon: '🏫', path: '/dashboard/admin/etablissements' },
-      { text: 'Analytics',      icon: '📈', path: '/analytics'         },
+      { text: "Demandes d'accès", icon: '📩', path: '/dashboard/admin/demandes-acces' },
+      { text: 'Analytics',        icon: '📈', path: '/analytics'         },
       { text: 'Rapports',       icon: '📋', path: '/reports'           },
       { text: 'Mon Profil',     icon: '👨‍💼', path: '/dashboard/profile' },
       { text: 'Paramètres',     icon: '⚙️', path: '/settings'          },
@@ -122,6 +123,8 @@ export default function DashboardLayout() {
       { text: 'Dashboard',   icon: '📊', path: '/dashboard/enseignant' },
       { text: 'Mes classes', icon: '🏫', path: '/dashboard/enseignant/classes' },
       { text: 'Notes',       icon: '📝', path: '/dashboard/enseignant/notes' },
+      { text: 'Absences',    icon: '📋', path: '/dashboard/enseignant/absences' },
+      { text: 'Historique',  icon: '🎓', path: '/dashboard/enseignant/historique' },
       { text: 'Analyses',    icon: '📈', path: '/analyses'             },
       { text: 'Messages',    icon: '💬', path: '/messages'             },
       { text: 'Mon Profil',  icon: '👨‍🏫', path: '/dashboard/profile'    },
@@ -130,7 +133,8 @@ export default function DashboardLayout() {
       { text: 'Dashboard',  icon: '📊', path: '/dashboard/etudiant'  },
       { text: 'Mes cours',  icon: '📚', path: '/dashboard/etudiant/cours'  },
       { text: 'Mes notes',  icon: '📝', path: '/dashboard/etudiant/notes' },
-      { text: 'Objectifs',  icon: '🎯', path: '/goals'                },
+      { text: 'Objectifs',  icon: '🎯', path: '/dashboard/etudiant/objectifs' },
+      { text: 'Absences',   icon: '📋', path: '/dashboard/etudiant/absences' },
       { text: 'Ressources', icon: '📖', path: '/resources'            },
       { text: 'Mon Profil', icon: '👨‍🎓', path: '/dashboard/profile'    },
     ],
@@ -152,14 +156,18 @@ export default function DashboardLayout() {
           navy gradient + dot-grid + glow + rings
          ══════════════════════════════════════════ */}
       <Drawer
-        variant={isMobile ? 'temporary' : 'persistent'}
+        variant="persistent"
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         sx={{
-          width: DRAWER_W, flexShrink: 0,
+          width: drawerOpen ? DRAWER_W : 0,
+          flexShrink: 0,
+          transition: theme.transitions.create('width', {
+            easing: theme.transitions.easing.sharp,
+            duration: theme.transitions.duration.leavingScreen,
+          }),
           '& .MuiDrawer-paper': {
             width: DRAWER_W, boxSizing: 'border-box',
-            /* exact Login left panel gradient */
             background: `linear-gradient(160deg, ${C.navy} 0%, #1E4880 60%, #1A3A6B 100%)`,
             borderRight: 'none',
             boxShadow: `6px 0 40px rgba(26,58,107,0.35)`,
@@ -183,9 +191,8 @@ export default function DashboardLayout() {
               display: 'flex', alignItems: 'center', gap: 1,
             }}>
               <Typography sx={{
-                fontWeight: 900, fontSize: '1.4rem', letterSpacing: '-0.5px',
-                background: `linear-gradient(135deg, #fff, ${C.blueB})`,
-                WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent',
+                fontWeight: 900, fontSize: '1.6rem', letterSpacing: '-0.5px',
+                color: '#fff',
               }}>SIAPET</Typography>
             </Box>
           </Box>
@@ -301,10 +308,10 @@ export default function DashboardLayout() {
          ══════════════════════════════════════════ */}
       <Box component="main" sx={{
         flexGrow: 1,
-        minWidth: 0,          // prevents flex overflow
-        overflow: 'auto',     // allows sticky header to work correctly
+        minWidth: 0,
+        overflow: 'auto',
         display: 'flex', flexDirection: 'column',
-        transition: theme.transitions.create('margin', {
+        transition: theme.transitions.create(['margin', 'width'], {
           easing: theme.transitions.easing.sharp,
           duration: theme.transitions.duration.leavingScreen,
         }),
@@ -329,30 +336,6 @@ export default function DashboardLayout() {
               {drawerOpen ? <ChevronLeft /> : <MenuIcon />}
             </IconButton>
 
-            {/* Search */}
-            <TextField
-              placeholder="Rechercher..."
-              size="small"
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <Search sx={{ color: '#B8C8D8', fontSize: 17 }} />
-                  </InputAdornment>
-                ),
-              }}
-              sx={{
-                flexGrow: 1, maxWidth: 440,
-                '& .MuiOutlinedInput-root': {
-                  borderRadius: '14px', background: '#F8FAFE',
-                  transition: 'all 0.22s',
-                  '& fieldset': { border: `1.5px solid ${C.blueL}` },
-                  '&:hover fieldset': { borderColor: C.blueB },
-                  '&.Mui-focused fieldset': { borderColor: C.blue },
-                  '&.Mui-focused': { background: '#fff', boxShadow: `0 0 0 3px ${C.blue}1A` },
-                },
-                '& input': { fontSize: '0.87rem', py: '9px' },
-              }}
-            />
 
             <Box sx={{ ml: 'auto', display: 'flex', gap: 1, alignItems: 'center' }}>
               {/* Système de notifications en temps réel */}

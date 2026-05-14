@@ -11,6 +11,12 @@ const {
   createSeance,
   getChartsData,
   getStudents,
+  getAbsences,
+  saveAbsences,
+  getHistoriqueAbsences,
+  justifierAbsence,
+  deleteAbsence,
+  marquerAbsenceEtudiant,
 } = require("../controllers/enseignantDashboardController");
 const { authenticateToken, authorize } = require("../middleware/auth");
 
@@ -27,5 +33,11 @@ router.get("/etudiants-a-risque", getEtudiantsARisque);
 router.get("/charts", getChartsData);
 router.get("/students", getStudents);
 router.get("/export-excel", exportStudentsToExcel);
+router.get("/absences", getAbsences);
+router.post("/absences", saveAbsences);
+router.post("/absences/marquer", marquerAbsenceEtudiant);
+router.get("/absences/historique", getHistoriqueAbsences);
+router.patch("/absences/:id/justifier", justifierAbsence);
+router.delete("/absences/:id", deleteAbsence);
 
 module.exports = router;

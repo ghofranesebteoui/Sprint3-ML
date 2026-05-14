@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import config from '../config';
 import {
   Box, Container, Typography, TextField, Button, Alert,
   Card, CardContent, IconButton, InputAdornment
@@ -32,6 +33,7 @@ const ResetPassword = () => {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [tokenInvalid, setTokenInvalid] = useState(false);
   const [success, setSuccess] = useState(false);
   const [showPwd, setShowPwd] = useState(false);
   const [showConfirmPwd, setShowConfirmPwd] = useState(false);
@@ -95,7 +97,7 @@ const ResetPassword = () => {
 
     try {
       const response = await axios.post(
-        `${process.env.REACT_APP_API_URL}/auth/password-reset/confirm`,
+        `${config.apiUrl}/auth/password-reset/confirm`,
         {
           token,
           nouveau_mot_de_passe: formData.nouveau_mot_de_passe,
@@ -109,7 +111,11 @@ const ResetPassword = () => {
         }, 3000);
       }
     } catch (err) {
-      setError(err.response?.data?.message || 'Une erreur est survenue');
+      const msg = err.response?.data?.message || 'Une erreur est survenue';
+      setError(msg);
+      if (msg.toLowerCase().includes('invalide') || msg.toLowerCase().includes('expiré')) {
+        setTokenInvalid(true);
+      }
     } finally {
       setLoading(false);
     }
@@ -178,6 +184,67 @@ const ResetPassword = () => {
                 }}
               >
                 Se connecter maintenant
+              </Button>
+            </CardContent>
+          </Card>
+        </Container>
+      </Box>
+    );
+  }
+
+  if (tokenInvalid) {
+    return (
+      <Box sx={{
+        minHeight: '100vh', display: 'flex',
+        background: 'linear-gradient(145deg, #F0F4FF 0%, #F7F0FF 50%, #F0FFF8 100%)',
+        position: 'relative', overflow: 'hidden',
+      }}>
+        <Box sx={{ position: 'absolute', top: '-18%', right: '-8%', width: 560, height: 560, borderRadius: '50%', background: `radial-gradient(circle, ${C.violet}14 0%, transparent 68%)`, pointerEvents: 'none' }} />
+        <Box sx={{ position: 'absolute', bottom: '-14%', left: '-10%', width: 480, height: 480, borderRadius: '50%', background: `radial-gradient(circle, ${C.green}12 0%, transparent 68%)`, pointerEvents: 'none' }} />
+        <Container maxWidth="sm" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', py: 4 }}>
+          <Card sx={{
+            width: '100%', maxWidth: 420, borderRadius: '24px',
+            background: 'rgba(255,255,255,0.97)', backdropFilter: 'blur(20px)',
+            boxShadow: '0 20px 60px rgba(0,0,0,0.1)',
+          }}>
+            <CardContent sx={{ p: 5, textAlign: 'center' }}>
+              <Box sx={{
+                width: 80, height: 80, borderRadius: '50%',
+                background: `linear-gradient(135deg, #FF6B35, #D85A30)`,
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontSize: '2.5rem', mx: 'auto', mb: 3,
+                boxShadow: `0 8px 32px rgba(255,107,53,0.3)`,
+              }}>⏰</Box>
+              <Typography sx={{ fontSize: '1.6rem', fontWeight: 900, color: C.navy, mb: 1.5 }}>
+                Lien expiré ou invalide
+              </Typography>
+              <Typography sx={{ color: '#6B7C93', mb: 4, lineHeight: 1.6 }}>
+                Ce lien de réinitialisation a expiré ou a déjà été utilisé.<br />
+                Veuillez demander un nouveau lien.
+              </Typography>
+              <Button
+                onClick={() => navigate('/forgot-password')}
+                fullWidth
+                sx={{
+                  py: 1.8, borderRadius: '14px', mb: 2,
+                  background: C.navy, color: '#fff',
+                  fontWeight: 800, fontSize: '1rem',
+                  '&:hover': { background: '#2A4A7A' },
+                }}
+              >
+                Demander un nouveau lien
+              </Button>
+              <Button
+                onClick={() => navigate('/login')}
+                fullWidth variant="outlined"
+                sx={{
+                  py: 1.5, borderRadius: '14px',
+                  borderColor: C.line, color: C.slate,
+                  fontWeight: 700,
+                  '&:hover': { borderColor: C.blue, color: C.blue, background: C.blueL },
+                }}
+              >
+                Retour à la connexion
               </Button>
             </CardContent>
           </Card>

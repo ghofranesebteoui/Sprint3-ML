@@ -206,9 +206,8 @@ export default function Login() {
           <Box sx={{ position: 'relative', zIndex: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
               <Typography sx={{
-                fontWeight: 900, fontSize: '1.45rem', letterSpacing: '-0.5px',
-                background: `linear-gradient(135deg, #fff 30%, ${C.blueB})`,
-                WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent',
+                fontWeight: 900, fontSize: '2rem', letterSpacing: '-0.5px',
+                color: '#fff',
               }}>SIAPET</Typography>
             </Box>
           </Box>
@@ -537,31 +536,6 @@ export default function Login() {
                 )}
               </Button>
 
-              {/* Security badges row */}
-              <Box sx={{
-                display: 'flex', gap: 1.5, justifyContent: 'center', mt: 1.8,
-              }}>
-                {[
-                  { icon: '🔒', label: 'SSL sécurisé' },
-                  { icon: '🛡️', label: 'Données protégées' },
-                  { icon: '✅', label: 'Certifié' },
-                ].map((b, i) => (
-                  <Box key={i} sx={{
-                    display: 'flex', alignItems: 'center', gap: 0.5,
-                    background: '#F8FAFE', border: `1px solid ${C.line}`,
-                    px: 1.2, py: 0.5, borderRadius: '8px',
-                    transition: 'all 0.2s ease',
-                    '&:hover': {
-                      background: C.greenL,
-                      borderColor: `${C.green}30`,
-                      transform: 'translateY(-2px)',
-                    },
-                  }}>
-                    <Typography sx={{ fontSize: '0.75rem', lineHeight: 1 }}>{b.icon}</Typography>
-                    <Typography sx={{ fontSize: '0.65rem', color: C.slate, fontWeight: 600 }}>{b.label}</Typography>
-                  </Box>
-                ))}
-              </Box>
 
               {/* Bottom note */}
             </Box>

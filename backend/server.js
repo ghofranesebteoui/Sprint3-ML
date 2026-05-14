@@ -19,6 +19,8 @@ const directeurDepartementsRoutes = require("./routes/directeurDepartements");
 const adminDashboardRoutes = require("./routes/adminDashboard");
 const csvImportRoutes = require("./routes/csvImport");
 const enseignantDashboardRoutes = require("./routes/enseignantDashboard");
+const enseignantNotesRoutes = require("./routes/enseignantNotes");
+const mlRoutes = require("./routes/ml");
 
 const app = express();
 const server = http.createServer(app);
@@ -84,6 +86,8 @@ app.use("/api/directeur/departements", directeurDepartementsRoutes);
 app.use("/api/admin/dashboard", adminDashboardRoutes);
 app.use("/api/csv-import", csvImportRoutes);
 app.use("/api/enseignant/dashboard", enseignantDashboardRoutes);
+app.use("/api/enseignant/notes", enseignantNotesRoutes);
+app.use("/api/ml", mlRoutes);
 
 // Health check
 app.get("/health", (req, res) => {

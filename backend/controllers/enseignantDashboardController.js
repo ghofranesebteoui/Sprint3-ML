@@ -182,13 +182,46 @@ exports.getDashboardStats = async (req, res) => {
       (parseInt(s.nb_reussite) / totalAvecNotes) * 100,
     );
 
+    // nb_specialites — distinct classes for this teacher
+    const specRows = await sequelize.query(
+      `SELECT COUNT(DISTINCT id_specialite) AS nb_specialites
+       FROM enseignant_matiere WHERE numero_utilisateur = $1`,
+      { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT }
+    );
+
+    // nb_matieres — distinct subjects for this teacher
+    const matRows = await sequelize.query(
+      `SELECT COUNT(DISTINCT m.id_matiere) AS nb_matieres
+       FROM matiere m
+       JOIN enseignant_matiere em ON em.id_specialite = m.id_specialite
+       WHERE em.numero_utilisateur = $1`,
+      { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT }
+    );
+
+    // nb_absences — total absences in teacher's classes (table may not exist yet)
+    let nbAbsences = 0;
+    try {
+      await ensureAbsenceTable();
+      const absRows = await sequelize.query(
+        `SELECT COUNT(*) AS nb_absences
+         FROM absence a
+         JOIN enseignant_matiere em ON em.id_specialite = a.id_specialite
+           AND em.numero_utilisateur = $1`,
+        { bind: [numeroUtilisateur], type: sequelize.QueryTypes.SELECT }
+      );
+      nbAbsences = parseInt(absRows[0]?.nb_absences) || 0;
+    } catch (_) {}
+
     res.json({
       success: true,
       data: {
         total_etudiants: parseInt(s.total_etudiants) || 0,
-        moyenne_classe: parseFloat(s.moyenne_classe) || 0,
-        taux_reussite: tauxReussite,
-        nb_a_risque: parseInt(s.nb_a_risque) || 0,
+        moyenne_classe:  parseFloat(s.moyenne_classe) || 0,
+        taux_reussite:   tauxReussite,
+        nb_a_risque:     parseInt(s.nb_a_risque) || 0,
+        nb_specialites:  parseInt(specRows[0]?.nb_specialites) || 0,
+        nb_matieres:     parseInt(matRows[0]?.nb_matieres) || 0,
+        nb_absences:     nbAbsences,
       },
     });
   } catch (error) {
@@ -592,6 +625,7 @@ exports.getStudents = async (req, res) => {
          u.prenom,
          u.email,
          u.telephone,
+         s.id_specialite,
          s.nom_specialite,
          s.code_specialite,
          n.type_niveau
@@ -879,5 +913,399 @@ exports.saveNote = async (req, res) => {
   } catch (error) {
     console.error("Erreur saveNote:", error);
     res.status(500).json({ success: false, message: "Erreur serveur", error: error.message });
+  }
+};
+
+// ── ABSENCES ──────────────────────────────────────────────────────────────
+
+const ensureAbsenceTable = async () => {
+  await sequelize.query(`
+    CREATE TABLE IF NOT EXISTS absence (
+      id_absence    SERIAL PRIMARY KEY,
+      numero_utilisateur VARCHAR REFERENCES utilisateur(numero_utilisateur) ON DELETE CASCADE,
+      id_specialite INTEGER REFERENCES specialite(id_specialite) ON DELETE CASCADE,
+      enseignant_id VARCHAR REFERENCES utilisateur(numero_utilisateur) ON DELETE SET NULL,
+      date_absence  DATE NOT NULL,
+      type_seance   VARCHAR(20) DEFAULT 'CM',
+      semestre      INTEGER,
+      justifiee     BOOLEAN DEFAULT false,
+      created_at    TIMESTAMP DEFAULT NOW(),
+      UNIQUE(numero_utilisateur, id_specialite, date_absence, type_seance)
+    )
+  `);
+};
+
+// GET /api/enseignant/dashboard/absences?id_specialite=X&date=Y&type_seance=Z
+exports.getAbsences = async (req, res) => {
+  try {
+    const numeroUtilisateur = req.user.numero_utilisateur;
+    const { id_specialite, date, type_seance } = req.query;
+    if (!id_specialite || !date) {
+      return res.status(400).json({ success: false, message: 'id_specialite et date requis' });
+    }
+    await ensureAbsenceTable();
+    const idEtablissement = await getEtablissement(numeroUtilisateur);
+
+    const etudiants = await sequelize.query(
+      `SELECT e.numero_utilisateur AS id_etudiant, e.numero_etudiant,
+              u.nom, u.prenom,
+              CASE WHEN a.id_absence IS NOT NULL THEN true ELSE false END AS absent,
+              a.justifiee
+       FROM etudiant e
+       JOIN utilisateur u ON e.numero_utilisateur = u.numero_utilisateur
+       JOIN enseignant_matiere em ON em.id_specialite = e.id_specialite AND em.numero_utilisateur = $1
+       LEFT JOIN absence a
+         ON a.numero_utilisateur = e.numero_utilisateur
+        AND a.id_specialite = $2
+        AND a.date_absence = $3
+        AND ($4::varchar IS NULL OR a.type_seance = $4)
+       WHERE e.id_etablissement = $5 AND e.id_specialite = $2
+       ORDER BY u.nom, u.prenom`,
+      {
+        bind: [numeroUtilisateur, parseInt(id_specialite), date, type_seance || null, idEtablissement],
+        type: sequelize.QueryTypes.SELECT,
+      }
+    );
+
+    res.json({ success: true, data: etudiants });
+  } catch (error) {
+    console.error('Erreur getAbsences:', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur', error: error.message });
+  }
+};
+
+// GET /api/enseignant/dashboard/absences/historique?id_specialite=X
+exports.getHistoriqueAbsences = async (req, res) => {
+  try {
+    const numeroUtilisateur = req.user.numero_utilisateur;
+    const { id_specialite } = req.query;
+    if (!id_specialite) {
+      return res.status(400).json({ success: false, message: 'id_specialite requis' });
+    }
+    await ensureAbsenceTable();
+    const idEtablissement = await getEtablissement(numeroUtilisateur);
+
+    const rows = await sequelize.query(
+      `SELECT
+         e.numero_utilisateur AS id_etudiant,
+         e.numero_etudiant,
+         u.nom, u.prenom,
+         a.date_absence,
+         a.type_seance,
+         a.justifiee,
+         a.id_absence,
+         (a.enseignant_id IS NULL) AS declaree_par_etudiant
+       FROM etudiant e
+       JOIN utilisateur u ON e.numero_utilisateur = u.numero_utilisateur
+       JOIN enseignant_matiere em ON em.id_specialite = e.id_specialite AND em.numero_utilisateur = $1
+       LEFT JOIN absence a ON a.numero_utilisateur = e.numero_utilisateur AND a.id_specialite = $2
+       WHERE e.id_etablissement = $3 AND e.id_specialite = $2
+       ORDER BY u.nom, u.prenom, a.date_absence DESC`,
+      { bind: [numeroUtilisateur, parseInt(id_specialite), idEtablissement], type: sequelize.QueryTypes.SELECT }
+    );
+
+    // Group by student
+    const studentMap = {};
+    for (const r of rows) {
+      if (!studentMap[r.id_etudiant]) {
+        studentMap[r.id_etudiant] = {
+          id_etudiant: r.id_etudiant, numero_etudiant: r.numero_etudiant,
+          nom: r.nom, prenom: r.prenom, absences: [],
+        };
+      }
+      if (r.id_absence) {
+        studentMap[r.id_etudiant].absences.push({
+          id_absence: r.id_absence,
+          date_absence: r.date_absence,
+          type_seance: r.type_seance,
+          justifiee: r.justifiee,
+          declaree_par_etudiant: r.declaree_par_etudiant,
+        });
+      }
+    }
+
+    const data = Object.values(studentMap).map(s => ({
+      ...s,
+      total_absences: s.absences.length,
+    }));
+
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('Erreur getHistoriqueAbsences:', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur', error: error.message });
+  }
+};
+
+// DELETE /api/enseignant/dashboard/absences/:id
+exports.deleteAbsence = async (req, res) => {
+  try {
+    await ensureAbsenceTable();
+    const { id } = req.params;
+    await sequelize.query(
+      `DELETE FROM absence WHERE id_absence = $1`,
+      { bind: [parseInt(id)], type: sequelize.QueryTypes.DELETE }
+    );
+    res.json({ success: true, message: 'Absence supprimée' });
+  } catch (error) {
+    console.error('Erreur deleteAbsence:', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur', error: error.message });
+  }
+};
+
+// PATCH /api/enseignant/dashboard/absences/:id/justifier
+exports.justifierAbsence = async (req, res) => {
+  try {
+    await ensureAbsenceTable();
+    const { id } = req.params;
+    const { justifiee } = req.body;
+    await sequelize.query(
+      `UPDATE absence SET justifiee = $1 WHERE id_absence = $2`,
+      { bind: [justifiee !== false, parseInt(id)], type: sequelize.QueryTypes.UPDATE }
+    );
+    res.json({ success: true, message: justifiee !== false ? 'Absence justifiée' : 'Justification annulée' });
+  } catch (error) {
+    console.error('Erreur justifierAbsence:', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur', error: error.message });
+  }
+};
+
+// POST /api/enseignant/dashboard/absences
+exports.saveAbsences = async (req, res) => {
+  try {
+    const numeroUtilisateur = req.user.numero_utilisateur;
+    const { id_specialite, date, type_seance, semestre, absents } = req.body;
+    if (!id_specialite || !date || !Array.isArray(absents)) {
+      return res.status(400).json({ success: false, message: 'Données manquantes' });
+    }
+    await ensureAbsenceTable();
+
+    // Remove existing absences for this session
+    await sequelize.query(
+      `DELETE FROM absence WHERE id_specialite = $1 AND date_absence = $2 AND type_seance = $3 AND enseignant_id = $4`,
+      { bind: [parseInt(id_specialite), date, type_seance || 'CM', numeroUtilisateur], type: sequelize.QueryTypes.DELETE }
+    );
+
+    // Insert new absences
+    for (const idEtudiant of absents) {
+      await sequelize.query(
+        `INSERT INTO absence (numero_utilisateur, id_specialite, enseignant_id, date_absence, type_seance, semestre)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (numero_utilisateur, id_specialite, date_absence, type_seance) DO NOTHING`,
+        { bind: [idEtudiant, parseInt(id_specialite), numeroUtilisateur, date, type_seance || 'CM', semestre || null], type: sequelize.QueryTypes.INSERT }
+      );
+    }
+
+    res.json({ success: true, message: `${absents.length} absence(s) enregistrée(s)` });
+  } catch (error) {
+    console.error('Erreur saveAbsences:', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur', error: error.message });
+  }
+};
+
+// POST /api/enseignant/dashboard/absences/marquer  (toggle single student)
+exports.marquerAbsenceEtudiant = async (req, res) => {
+  try {
+    const enseignantId = req.user.numero_utilisateur;
+    const { id_etudiant, id_specialite, date, type_seance, semestre, justifiee } = req.body;
+    if (!id_etudiant || !id_specialite || !date) {
+      return res.status(400).json({ success: false, message: 'id_etudiant, id_specialite et date requis' });
+    }
+    await ensureAbsenceTable();
+
+    const existing = await sequelize.query(
+      `SELECT id_absence FROM absence WHERE numero_utilisateur = $1 AND id_specialite = $2 AND date_absence = $3 AND type_seance = $4`,
+      { bind: [id_etudiant, parseInt(id_specialite), date, type_seance || 'CM'], type: sequelize.QueryTypes.SELECT }
+    );
+
+    if (existing.length > 0) {
+      await sequelize.query(
+        `DELETE FROM absence WHERE id_absence = $1`,
+        { bind: [existing[0].id_absence], type: sequelize.QueryTypes.DELETE }
+      );
+      return res.json({ success: true, action: 'removed', message: 'Absence supprimée' });
+    }
+
+    await sequelize.query(
+      `INSERT INTO absence (numero_utilisateur, id_specialite, enseignant_id, date_absence, type_seance, semestre, justifiee)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (numero_utilisateur, id_specialite, date_absence, type_seance) DO NOTHING`,
+      { bind: [id_etudiant, parseInt(id_specialite), enseignantId, date, type_seance || 'CM', semestre || null, justifiee === true || justifiee === 'true'], type: sequelize.QueryTypes.INSERT }
+    );
+    res.json({ success: true, action: 'added', message: 'Absence enregistrée' });
+  } catch (error) {
+    console.error('Erreur marquerAbsenceEtudiant:', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur', error: error.message });
+  }
+};
+
+// ── NOTES ─────────────────────────────────────────────────────────────────
+
+const ensureNotesTables = async () => {
+  await sequelize.query(`
+    CREATE TABLE IF NOT EXISTS evaluation (
+      id_evaluation SERIAL PRIMARY KEY,
+      id_matiere    INTEGER NOT NULL,
+      nom           VARCHAR(200) NOT NULL,
+      type          VARCHAR(100) DEFAULT 'Devoir Surveillé',
+      date          DATE,
+      coefficient   NUMERIC(4,2) DEFAULT 1,
+      date_creation TIMESTAMP DEFAULT NOW()
+    )
+  `);
+  await sequelize.query(`
+    CREATE TABLE IF NOT EXISTS note_etudiant (
+      id_note            SERIAL PRIMARY KEY,
+      id_evaluation      INTEGER NOT NULL REFERENCES evaluation(id_evaluation) ON DELETE CASCADE,
+      numero_utilisateur VARCHAR(50) NOT NULL,
+      note               NUMERIC(4,2),
+      date_saisie        TIMESTAMP DEFAULT NOW(),
+      UNIQUE(id_evaluation, numero_utilisateur)
+    )
+  `);
+};
+
+// GET /api/enseignant/notes/evaluations?id_matiere=
+exports.getEvaluations = async (req, res) => {
+  try {
+    const { id_matiere } = req.query;
+    if (!id_matiere) return res.status(400).json({ success: false, message: 'id_matiere requis' });
+    await ensureNotesTables();
+    const rows = await sequelize.query(
+      `SELECT id_evaluation AS id, nom, type, date, coefficient AS coef, date_creation
+       FROM evaluation WHERE id_matiere = $1 ORDER BY date_creation ASC`,
+      { bind: [parseInt(id_matiere)], type: sequelize.QueryTypes.SELECT }
+    );
+    res.json({ success: true, data: rows });
+  } catch (error) {
+    console.error('Erreur getEvaluations:', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur', error: error.message });
+  }
+};
+
+// GET /api/enseignant/notes/etudiants?id_matiere=
+exports.getEtudiantsWithNotes = async (req, res) => {
+  try {
+    const { id_matiere } = req.query;
+    if (!id_matiere) return res.status(400).json({ success: false, message: 'id_matiere requis' });
+    await ensureNotesTables();
+
+    const matiereRows = await sequelize.query(
+      `SELECT id_specialite FROM matiere WHERE id_matiere = $1`,
+      { bind: [parseInt(id_matiere)], type: sequelize.QueryTypes.SELECT }
+    );
+    if (!matiereRows.length) return res.json({ success: true, data: [] });
+    const idSpecialite = matiereRows[0].id_specialite;
+
+    const students = await sequelize.query(
+      `SELECT e.numero_utilisateur, u.nom, u.prenom, e.numero_etudiant AS matricule
+       FROM etudiant e
+       JOIN utilisateur u ON e.numero_utilisateur = u.numero_utilisateur
+       WHERE e.id_specialite = $1
+       ORDER BY u.nom, u.prenom`,
+      { bind: [idSpecialite], type: sequelize.QueryTypes.SELECT }
+    );
+    if (!students.length) return res.json({ success: true, data: [] });
+
+    const [notesRows, evalCoefs] = await Promise.all([
+      sequelize.query(
+        `SELECT n.id_evaluation, n.numero_utilisateur, n.note::float AS note
+         FROM note_etudiant n
+         JOIN evaluation ev ON n.id_evaluation = ev.id_evaluation
+         JOIN etudiant   e  ON e.numero_utilisateur = n.numero_utilisateur
+         WHERE ev.id_matiere = $1 AND e.id_specialite = $2`,
+        { bind: [parseInt(id_matiere), idSpecialite], type: sequelize.QueryTypes.SELECT }
+      ),
+      sequelize.query(
+        `SELECT id_evaluation, coefficient::float AS coefficient
+         FROM evaluation WHERE id_matiere = $1`,
+        { bind: [parseInt(id_matiere)], type: sequelize.QueryTypes.SELECT }
+      ),
+    ]);
+
+    const notesMap = {};
+    for (const n of notesRows) {
+      if (!notesMap[n.numero_utilisateur]) notesMap[n.numero_utilisateur] = {};
+      notesMap[n.numero_utilisateur][n.id_evaluation] = n.note;
+    }
+
+    const studentsWithData = students.map(s => {
+      const sNotes = notesMap[s.numero_utilisateur] || {};
+      let wSum = 0, wTotal = 0;
+      for (const ev of evalCoefs) {
+        const note = sNotes[ev.id_evaluation];
+        if (note !== undefined && note !== null) {
+          wSum += note * (ev.coefficient || 1);
+          wTotal += (ev.coefficient || 1);
+        }
+      }
+      const moyenne = wTotal > 0 ? Math.round((wSum / wTotal) * 100) / 100 : null;
+      const statut = moyenne === null ? 'absent'
+        : moyenne >= 16 ? 'excellent'
+        : moyenne >= 12 ? 'bien'
+        : moyenne >= 10 ? 'passable'
+        : 'risque';
+      return { id: s.numero_utilisateur, nom: s.nom, prenom: s.prenom, matricule: s.matricule, notes: sNotes, moyenne, rang: 0, statut };
+    });
+
+    const ranked = [...studentsWithData].filter(s => s.moyenne !== null).sort((a, b) => b.moyenne - a.moyenne);
+    ranked.forEach((s, i) => { const f = studentsWithData.find(x => x.id === s.id); if (f) f.rang = i + 1; });
+    let tail = ranked.length + 1;
+    studentsWithData.filter(s => s.moyenne === null).forEach(s => { s.rang = tail++; });
+
+    res.json({ success: true, data: studentsWithData });
+  } catch (error) {
+    console.error('Erreur getEtudiantsWithNotes:', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur', error: error.message });
+  }
+};
+
+// POST /api/enseignant/notes/evaluation
+exports.createEvaluation = async (req, res) => {
+  try {
+    const { id_matiere, nom, type, date, coefficient } = req.body;
+    if (!id_matiere || !nom) return res.status(400).json({ success: false, message: 'id_matiere et nom requis' });
+    await ensureNotesTables();
+    const rows = await sequelize.query(
+      `INSERT INTO evaluation (id_matiere, nom, type, date, coefficient)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id_evaluation AS id, nom, type, date, coefficient AS coef, date_creation`,
+      { bind: [parseInt(id_matiere), nom.trim(), type || 'Devoir Surveillé', date || null, parseFloat(coefficient) || 1],
+        type: sequelize.QueryTypes.SELECT }
+    );
+    res.json({ success: true, data: rows[0] });
+  } catch (error) {
+    console.error('Erreur createEvaluation:', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur', error: error.message });
+  }
+};
+
+// POST /api/enseignant/notes/save
+exports.saveNotes = async (req, res) => {
+  try {
+    const { notes } = req.body;
+    if (!Array.isArray(notes)) return res.status(400).json({ success: false, message: 'notes requis' });
+    await ensureNotesTables();
+    for (const n of notes) {
+      const { id_etudiant, id_evaluation, note } = n;
+      const noteVal = parseFloat(note);
+      if (note === null || note === undefined || isNaN(noteVal)) {
+        await sequelize.query(
+          `DELETE FROM note_etudiant WHERE id_evaluation = $1 AND numero_utilisateur = $2`,
+          { bind: [parseInt(id_evaluation), String(id_etudiant)], type: sequelize.QueryTypes.DELETE }
+        );
+      } else {
+        await sequelize.query(
+          `INSERT INTO note_etudiant (id_evaluation, numero_utilisateur, note)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (id_evaluation, numero_utilisateur)
+           DO UPDATE SET note = EXCLUDED.note, date_saisie = NOW()`,
+          { bind: [parseInt(id_evaluation), String(id_etudiant), noteVal], type: sequelize.QueryTypes.INSERT }
+        );
+      }
+    }
+    res.json({ success: true, message: 'Notes enregistrées' });
+  } catch (error) {
+    console.error('Erreur saveNotes:', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur', error: error.message });
   }
 };

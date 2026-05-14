@@ -23,9 +23,14 @@ import EnseignantClasses from './pages/EnseignantClasses';
 import EnseignantNotes from './pages/EnseignantNotes';
 import EnseignantPlanning from './pages/EnseignantPlanning';
 import EnseignantUniversite from './pages/EnseignantUniversite';
+import EnseignantAbsences from './pages/EnseignantAbsences';
+import EnseignantHistorique from './pages/EnseignantHistorique';
 import EtudiantDashboard from './pages/dashboards/EtudiantDashboard';
 import EtudiantMesCours from './pages/EtudiantMesCours';
 import EtudiantMesNotes from './pages/EtudiantMesNotes';
+import EtudiantObjectifs from './pages/EtudiantObjectifs';
+import EtudiantEtablissement from './pages/EtudiantEtablissement';
+import EtudiantAbsences from './pages/EtudiantAbsences';
 import UserManagement from './pages/UserManagement';
 import GestionDemandesAcces from './pages/GestionDemandesAcces';
 import ArchivedUsers from './pages/ArchivedUsers';
@@ -94,9 +99,14 @@ function App() {
               <Route path="enseignant/notes" element={<EnseignantNotes />} />
               <Route path="enseignant/planning" element={<EnseignantPlanning />} />
               <Route path="enseignant/universite" element={<EnseignantUniversite />} />
+              <Route path="enseignant/absences" element={<EnseignantAbsences />} />
+              <Route path="enseignant/historique" element={<EnseignantHistorique />} />
               <Route path="etudiant" element={<EtudiantDashboard />} />
               <Route path="etudiant/cours" element={<EtudiantMesCours />} />
               <Route path="etudiant/notes" element={<EtudiantMesNotes />} />
+              <Route path="etudiant/objectifs" element={<EtudiantObjectifs />} />
+              <Route path="etudiant/etablissement" element={<EtudiantEtablissement />} />
+              <Route path="etudiant/absences" element={<EtudiantAbsences />} />
               <Route path="profile" element={<Profile />} />
             </Route>
 

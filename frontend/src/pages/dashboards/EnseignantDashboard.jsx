@@ -20,14 +20,21 @@ import {
   Avatar,
   LinearProgress,
   Dialog,
+  DialogTitle,
   DialogContent,
   DialogActions,
+  Divider,
+  Tabs,
+  Tab,
+  Collapse,
+  Badge,
   IconButton,
   Alert,
   Snackbar,
   Tooltip,
+  Autocomplete,
 } from '@mui/material';
-import { Close, InfoOutlined, Groups, Download, Add } from '@mui/icons-material';
+import { Close, InfoOutlined, Groups, Download, Add, EventNote, CheckCircle, RadioButtonUnchecked, ExpandMore, ExpandLess, History, DeleteOutline, PersonSearch } from '@mui/icons-material';
 import {
   BarChart,
   Bar,
@@ -320,6 +327,7 @@ const MiniProgress = ({ label, value, max, color }) => (
 const EnseignantDashboard = () => {
   const navigate = useNavigate();
   const [selectedCourse, setSelectedCourse] = useState('');
+  const [selectedMatiere, setSelectedMatiere] = useState('');
   const [selectedGroupe, setSelectedGroupe] = useState('');
   const [selectedPeriode, setSelectedPeriode] = useState('annee');
   const [loading, setLoading] = useState(true);
@@ -340,6 +348,117 @@ const EnseignantDashboard = () => {
   const [seancesProchaines, setSeancesProchaines] = useState([]);
   const [infoModal, setInfoModal] = useState({ open: false, key: null });
   const [chartsData, setChartsData] = useState(null);
+
+  // ── Absences ─────────────────────────────────────────────────────────
+  const [absenceDialogOpen, setAbsenceDialogOpen] = useState(false);
+  const [absenceForm, setAbsenceForm] = useState({ id_specialite: '', date: new Date().toISOString().slice(0, 10), type_seance: 'CM', semestre: '' });
+  const [absenceStudents, setAbsenceStudents] = useState([]);
+  const [absentIds, setAbsentIds] = useState(new Set());
+  const [absenceLoading, setAbsenceLoading] = useState(false);
+  const [absenceSaving, setAbsenceSaving] = useState(false);
+  const [absenceLoaded, setAbsenceLoaded] = useState(false);
+  const [absenceTab, setAbsenceTab] = useState(0);
+  const [historique, setHistorique] = useState([]);
+  const [historiqueLoading, setHistoriqueLoading] = useState(false);
+  const [historiqueSpecialite, setHistoriqueSpecialite] = useState('');
+  const [expandedStudent, setExpandedStudent] = useState(null);
+  // individual absence marking
+  const [allStudents, setAllStudents] = useState([]);
+  const [allStudentsLoading, setAllStudentsLoading] = useState(false);
+  const [selectedStudent, setSelectedStudent] = useState(null);
+  const [singleForm, setSingleForm] = useState({ date: new Date().toISOString().slice(0, 10), type_seance: 'CM', semestre: '' });
+  const [markingLoading, setMarkingLoading] = useState(false);
+  const [markResult, setMarkResult] = useState(null);
+
+  const loadAbsenceStudents = async () => {
+    if (!absenceForm.id_specialite || !absenceForm.date) return;
+    setAbsenceLoading(true);
+    setAbsenceLoaded(false);
+    try {
+      const r = await api.get('/enseignant/dashboard/absences', {
+        params: { id_specialite: absenceForm.id_specialite, date: absenceForm.date, type_seance: absenceForm.type_seance },
+      });
+      const students = r.data.data || [];
+      setAbsenceStudents(students);
+      setAbsentIds(new Set(students.filter(s => s.absent).map(s => s.id_etudiant)));
+      setAbsenceLoaded(true);
+    } catch (e) {
+      console.error('Erreur chargement absences:', e);
+    } finally {
+      setAbsenceLoading(false);
+    }
+  };
+
+  const toggleAbsent = (id) => setAbsentIds(prev => {
+    const next = new Set(prev);
+    next.has(id) ? next.delete(id) : next.add(id);
+    return next;
+  });
+
+  const loadHistorique = async (idSpecialite) => {
+    if (!idSpecialite) return;
+    setHistoriqueLoading(true);
+    try {
+      const r = await api.get('/enseignant/dashboard/absences/historique', { params: { id_specialite: idSpecialite } });
+      setHistorique(r.data.data || []);
+    } catch (e) {
+      console.error('Erreur historique:', e);
+    } finally {
+      setHistoriqueLoading(false);
+    }
+  };
+
+  const handleSaveAbsences = async () => {
+    setAbsenceSaving(true);
+    try {
+      await api.post('/enseignant/dashboard/absences', {
+        id_specialite: parseInt(absenceForm.id_specialite),
+        date: absenceForm.date,
+        type_seance: absenceForm.type_seance,
+        semestre: absenceForm.semestre ? parseInt(absenceForm.semestre) : null,
+        absents: [...absentIds],
+      });
+      setSnackbar({ open: true, message: `${absentIds.size} absence(s) enregistrée(s) avec succès`, severity: 'success' });
+      setAbsenceDialogOpen(false);
+    } catch (e) {
+      setSnackbar({ open: true, message: 'Erreur lors de la sauvegarde', severity: 'error' });
+    } finally {
+      setAbsenceSaving(false);
+    }
+  };
+
+  const loadAllStudents = async () => {
+    if (allStudents.length > 0) return;
+    setAllStudentsLoading(true);
+    try {
+      const r = await api.get('/enseignant/dashboard/students');
+      setAllStudents(r.data.data || []);
+    } catch (e) {
+      console.error('Erreur chargement étudiants:', e);
+    } finally {
+      setAllStudentsLoading(false);
+    }
+  };
+
+  const handleMarquerAbsence = async () => {
+    if (!selectedStudent || !singleForm.date) return;
+    setMarkingLoading(true);
+    setMarkResult(null);
+    try {
+      const r = await api.post('/enseignant/dashboard/absences/marquer', {
+        id_etudiant: selectedStudent.id_etudiant,
+        id_specialite: selectedStudent.id_specialite,
+        date: singleForm.date,
+        type_seance: singleForm.type_seance,
+        semestre: singleForm.semestre ? parseInt(singleForm.semestre) : null,
+      });
+      setMarkResult(r.data);
+    } catch (e) {
+      console.error('Erreur marquage absence:', e);
+    } finally {
+      setMarkingLoading(false);
+    }
+  };
 
   const openInfo = (key) => setInfoModal({ open: true, key });
   const closeInfo = () => setInfoModal({ open: false, key: null });
@@ -547,7 +666,7 @@ const EnseignantDashboard = () => {
     );
   }
 
-  const selectedMatiere = enseignantData?.matieres?.find((m) => m.id === selectedCourse);
+  const selectedMatiereInfo = enseignantData?.matieres?.find((m) => m.id === selectedCourse);
 
   return (
     <Box sx={{ pb: 4 }}>
@@ -565,23 +684,23 @@ const EnseignantDashboard = () => {
               Prof. {enseignantData?.prenom} {enseignantData?.nom}
               {enseignantData?.grade && ` · ${enseignantData.grade}`}
               {enseignantData?.departement && ` — ${enseignantData.departement}`}
-              {enseignantData?.etablissement && ` · ${enseignantData.etablissement}`}
             </Typography>
-            {enseignantData?.universite && (
+            {enseignantData?.etablissement && (
               <Box
-                onClick={() => navigate('/dashboard/enseignant/universite')}
+                onClick={() => navigate('/dashboard/enseignant/etudiants')}
                 sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5, cursor: 'pointer', width: 'fit-content' }}
               >
-                <span style={{ fontSize: '0.85rem' }}>🏛️</span>
+                <span style={{ fontSize: '0.85rem' }}>🏫</span>
                 <Typography
                   variant="caption"
                   sx={{
-                    color: COLORS.primary, fontWeight: 600,
-                    textDecoration: 'underline', textDecorationStyle: 'dotted', textUnderlineOffset: '3px',
-                    '&:hover': { color: COLORS.secondary },
+                    color: COLORS.secondary, fontWeight: 700,
+                    textDecoration: 'underline', textDecorationColor: `${COLORS.secondary}50`,
+                    textUnderlineOffset: '3px', transition: 'all 0.2s',
+                    '&:hover': { color: COLORS.primary, textDecorationColor: COLORS.primary },
                   }}
                 >
-                  {enseignantData.universite}
+                  {enseignantData.etablissement}
                 </Typography>
               </Box>
             )}
@@ -589,6 +708,19 @@ const EnseignantDashboard = () => {
         </Box>
 
         <Box sx={{ display: 'flex', gap: 1, flexShrink: 0, mr: -1 }}>
+          <Tooltip title="Gestion des absences">
+            <IconButton
+              onClick={() => navigate('/dashboard/enseignant/absences')}
+              sx={{
+                width: 44, height: 44, borderRadius: '14px',
+                background: COLORS.warning, color: '#fff',
+                transition: 'all 0.3s ease', boxShadow: `0 3px 10px ${COLORS.warning}40`,
+                '&:hover': { background: '#D97706', transform: 'translateY(-2px)', boxShadow: `0 5px 16px ${COLORS.warning}50` },
+              }}
+            >
+              <EventNote sx={{ fontSize: 20 }} />
+            </IconButton>
+          </Tooltip>
           <Tooltip title="Gestion des étudiants">
             <IconButton
               onClick={() => navigate('/dashboard/enseignant/etudiants')}
@@ -639,34 +771,60 @@ const EnseignantDashboard = () => {
 
       {/* ── FILTERS ────────────────────────────────────────────────── */}
       <Box sx={{ mb: 3, display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
+        {/* Spécialité / Classe */}
         <TextField
           select
           value={selectedCourse}
-          onChange={(e) => handleMatiereChange(e.target.value)}
-          label="Matière"
-          sx={{ minWidth: 280 }}
+          onChange={(e) => {
+            setSelectedMatiere(''); // reset matière when class changes
+            handleMatiereChange(e.target.value);
+          }}
+          label="Spécialité / Classe"
+          sx={{ minWidth: 240 }}
           size="small"
         >
-          <MenuItem value="">Toutes les matières</MenuItem>
-          {filteredMatieres.map((m) => (
+          <MenuItem value="">Toutes les spécialités</MenuItem>
+          {matieres.map((m) => (
             <MenuItem key={m.id_specialite} value={m.id_specialite}>
               {m.nom_specialite}
             </MenuItem>
           ))}
         </TextField>
+
+        {/* Matière — 7 sujets réels, filtrés par la spécialité choisie */}
         <TextField
           select
-          value={selectedGroupe}
-          onChange={(e) => handleGroupeChange(e.target.value)}
-          label="Groupe"
-          sx={{ minWidth: 160 }}
+          value={selectedMatiere}
+          onChange={(e) => {
+            const id = e.target.value;
+            setSelectedMatiere(id);
+            if (id) {
+              const mat = matieresForm.find(m => String(m.id_matiere) === String(id));
+              if (mat) {
+                setSelectedCourse(String(mat.id_specialite));
+                const spec = matieres.find(s => String(s.id_specialite) === String(mat.id_specialite));
+                if (spec) setSelectedGroupe(spec.type_niveau);
+              }
+            } else {
+              setSelectedCourse('');
+              setSelectedGroupe('');
+            }
+          }}
+          label="Matière"
+          sx={{ minWidth: 220 }}
           size="small"
         >
-          <MenuItem value="">Tous les groupes</MenuItem>
-          {groupes.map((g) => (
-            <MenuItem key={g} value={g}>{g}</MenuItem>
+          <MenuItem value="">Toutes les matières</MenuItem>
+          {(selectedCourse
+            ? matieresForm.filter(m => String(m.id_specialite) === String(selectedCourse))
+            : matieresForm
+          ).map((m) => (
+            <MenuItem key={m.id_matiere} value={m.id_matiere}>
+              {m.nom_matiere}{m.semestre ? ` — S${m.semestre}` : ''}
+            </MenuItem>
           ))}
         </TextField>
+
         <TextField
           select
           value={selectedPeriode}
@@ -688,14 +846,15 @@ const EnseignantDashboard = () => {
       {/* ── STATS CARDS ────────────────────────────────────────────── */}
       <Grid container spacing={3} sx={{ mb: 4 }}>
         {[
-          { icon: '👥', label: 'Total étudiants', value: stats?.total_etudiants ?? '—', color: COLORS.secondary, bg: `linear-gradient(135deg, ${COLORS.secondary}08, ${COLORS.accent}08)` },
-          { icon: '📊', label: 'Moyenne classe',  value: stats ? `${stats.moyenne_classe}/20` : '—', color: COLORS.success,   bg: `linear-gradient(135deg, ${COLORS.success}08, ${COLORS.success}15)` },
-          { icon: '✅', label: 'Taux réussite',   value: stats ? `${stats.taux_reussite}%` : '—',   color: COLORS.warning,   bg: `linear-gradient(135deg, ${COLORS.warning}08, ${COLORS.warning}15)` },
-          { icon: '⚠️', label: 'À risque',        value: stats?.nb_a_risque ?? '—',                 color: COLORS.danger,    bg: `linear-gradient(135deg, ${COLORS.danger}08, ${COLORS.danger}15)` },
-          { icon: '🎯', label: 'Taux présence',   value: evolutionData.length > 0 ? `${Math.round(evolutionData.reduce((s,d)=>s+d.presences,0)/evolutionData.length)}%` : '—', color: COLORS.purple, bg: `linear-gradient(135deg, ${COLORS.purple}08, ${COLORS.purple}15)` },
-          { icon: '📝', label: 'Devoirs notés',   value: chartsData ? `${chartsData.devoir_notes}/${chartsData.total_matieres}` : '—', color: COLORS.accent, bg: `linear-gradient(135deg, ${COLORS.accent}08, ${COLORS.accent}15)` },
+          { icon: '👥', label: 'Étudiants',      value: stats?.total_etudiants   ?? (statsLoading ? '…' : '—'), color: COLORS.secondary, bg: `linear-gradient(135deg, ${COLORS.secondary}08, ${COLORS.accent}08)` },
+          { icon: '🎓', label: 'Spécialités',     value: stats?.nb_specialites    ?? (statsLoading ? '…' : '—'), color: COLORS.purple,    bg: `linear-gradient(135deg, ${COLORS.purple}08, ${COLORS.purple}15)` },
+          { icon: '📚', label: 'Matières',        value: stats?.nb_matieres       ?? (statsLoading ? '…' : '—'), color: COLORS.accent,    bg: `linear-gradient(135deg, ${COLORS.accent}08, ${COLORS.accent}15)` },
+          { icon: '📊', label: 'Moyenne classe',  value: stats ? `${stats.moyenne_classe}/20` : (statsLoading ? '…' : '—'), color: COLORS.success, bg: `linear-gradient(135deg, ${COLORS.success}08, ${COLORS.success}15)` },
+          { icon: '✅', label: 'Taux réussite',   value: stats ? `${stats.taux_reussite}%`    : (statsLoading ? '…' : '—'), color: COLORS.warning, bg: `linear-gradient(135deg, ${COLORS.warning}08, ${COLORS.warning}15)` },
+          { icon: '⚠️', label: 'À risque',        value: stats?.nb_a_risque       ?? (statsLoading ? '…' : '—'), color: COLORS.danger,    bg: `linear-gradient(135deg, ${COLORS.danger}08, ${COLORS.danger}15)` },
+          { icon: '📋', label: 'Absences',        value: stats?.nb_absences       ?? (statsLoading ? '…' : '—'), color: '#F59E0B',        bg: `linear-gradient(135deg, #F59E0B08, #F59E0B15)` },
         ].map((s) => (
-          <Grid item xs={12} sm={6} md={2} key={s.label}>
+          <Grid item xs={6} sm={4} md key={s.label}>
             <Card
               sx={{
                 borderRadius: 3,
@@ -1565,6 +1724,285 @@ const EnseignantDashboard = () => {
           </Button>
         </Box>
       </Dialog>
+
+      {/* absence dialog intentionally removed — see /dashboard/enseignant/absences */}
+      {false && <Dialog open={false} onClose={() => {}} maxWidth="md" fullWidth>
+        <DialogTitle sx={{ pb: 0 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <Box sx={{ width: 40, height: 40, borderRadius: '12px', background: `${COLORS.warning}18`,
+                display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <EventNote sx={{ color: COLORS.warning, fontSize: 22 }} />
+              </Box>
+              <Typography sx={{ fontWeight: 800, color: COLORS.primary, fontSize: '1.05rem' }}>
+                Gestion des absences
+              </Typography>
+            </Box>
+            <IconButton onClick={() => setAbsenceDialogOpen(false)} size="small"
+              sx={{ color: '#6B7280', '&:hover': { background: '#F3F4F6' } }}>
+              <Close fontSize="small" />
+            </IconButton>
+          </Box>
+          <Tabs value={absenceTab} onChange={(_, v) => setAbsenceTab(v)}
+            sx={{ '& .MuiTab-root': { textTransform: 'none', fontWeight: 700, fontSize: '0.88rem' },
+              '& .Mui-selected': { color: COLORS.warning },
+              '& .MuiTabs-indicator': { background: COLORS.warning } }}>
+            <Tab icon={<EventNote sx={{ fontSize: 16 }} />} iconPosition="start" label="Marquer une absence" />
+            <Tab icon={<Groups sx={{ fontSize: 16 }} />} iconPosition="start" label="Mes classes" />
+          </Tabs>
+        </DialogTitle>
+
+        <Divider />
+
+        <DialogContent sx={{ pt: 2.5 }}>
+          {/* ── Onglet 1 : Marquer absence individuelle ── */}
+          {absenceTab === 0 && <>
+            {/* Recherche étudiant */}
+            <Autocomplete
+              options={allStudents}
+              loading={allStudentsLoading}
+              getOptionLabel={s => `${s.nom} ${s.prenom} — ${s.numero_etudiant}`}
+              groupBy={s => s.nom_specialite}
+              value={selectedStudent}
+              onChange={(_, v) => { setSelectedStudent(v); setMarkResult(null); }}
+              isOptionEqualToValue={(o, v) => o.id_etudiant === v?.id_etudiant}
+              renderInput={(params) => (
+                <TextField {...params} label="Rechercher un étudiant" size="small" fullWidth
+                  placeholder="Tapez le nom, prénom ou numéro..."
+                  InputProps={{ ...params.InputProps, startAdornment: <PersonSearch sx={{ color: '#9CA3AF', mr: 0.5, fontSize: 20 }} /> }} />
+              )}
+              renderOption={(props, s) => (
+                <Box component="li" {...props} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1 }}>
+                  <Avatar sx={{ width: 32, height: 32, fontSize: '0.75rem', fontWeight: 700, background: '#EFF6FF', color: COLORS.primary, flexShrink: 0 }}>
+                    {s.nom[0]}{s.prenom[0]}
+                  </Avatar>
+                  <Box>
+                    <Typography sx={{ fontWeight: 700, fontSize: '0.88rem', color: COLORS.primary }}>{s.nom} {s.prenom}</Typography>
+                    <Typography sx={{ fontSize: '0.72rem', color: '#6B7280' }}>{s.numero_etudiant} · {s.nom_specialite}</Typography>
+                  </Box>
+                </Box>
+              )}
+              sx={{ mb: 3 }}
+            />
+
+            {!selectedStudent && (
+              <Box sx={{ py: 6, textAlign: 'center' }}>
+                <Typography sx={{ fontSize: '2.5rem', mb: 1 }}>🔍</Typography>
+                <Typography color="text.secondary" sx={{ fontWeight: 600 }}>Sélectionnez un étudiant pour marquer son absence</Typography>
+              </Box>
+            )}
+
+            {selectedStudent && (
+              <>
+                {/* Étudiant sélectionné */}
+                <Box sx={{ mb: 2.5, p: 2, borderRadius: 2, background: '#EFF6FF', border: '1px solid #BFDBFE',
+                  display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                  <Avatar sx={{ background: '#DBEAFE', color: COLORS.primary, fontWeight: 800, width: 44, height: 44, fontSize: '0.9rem' }}>
+                    {selectedStudent.nom[0]}{selectedStudent.prenom[0]}
+                  </Avatar>
+                  <Box sx={{ flex: 1 }}>
+                    <Typography sx={{ fontWeight: 800, fontSize: '0.95rem', color: COLORS.primary }}>
+                      {selectedStudent.nom} {selectedStudent.prenom}
+                    </Typography>
+                    <Typography sx={{ fontSize: '0.78rem', color: '#4B5563' }}>
+                      {selectedStudent.numero_etudiant} · {selectedStudent.nom_specialite}
+                    </Typography>
+                  </Box>
+                </Box>
+
+                {/* Champs date / type / semestre / bouton */}
+                <Grid container spacing={2} sx={{ mb: 2 }}>
+                  <Grid item xs={12} sm={4}>
+                    <TextField fullWidth size="small" label="Date" type="date"
+                      value={singleForm.date}
+                      onChange={e => { setSingleForm(p => ({ ...p, date: e.target.value })); setMarkResult(null); }}
+                      InputLabelProps={{ shrink: true }} />
+                  </Grid>
+                  <Grid item xs={6} sm={3}>
+                    <TextField fullWidth select size="small" label="Type de séance"
+                      value={singleForm.type_seance}
+                      onChange={e => { setSingleForm(p => ({ ...p, type_seance: e.target.value })); setMarkResult(null); }}>
+                      {['CM', 'TD', 'TP', 'Examen'].map(t => <MenuItem key={t} value={t}>{t}</MenuItem>)}
+                    </TextField>
+                  </Grid>
+                  <Grid item xs={6} sm={3}>
+                    <TextField fullWidth select size="small" label="Semestre"
+                      value={singleForm.semestre}
+                      onChange={e => setSingleForm(p => ({ ...p, semestre: e.target.value }))}>
+                      <MenuItem value="">—</MenuItem>
+                      {[1, 2, 3, 4, 5, 6].map(s => <MenuItem key={s} value={s}>S{s}</MenuItem>)}
+                    </TextField>
+                  </Grid>
+                  <Grid item xs={12} sm={2}>
+                    <Button fullWidth variant="contained" onClick={handleMarquerAbsence}
+                      disabled={markingLoading || !singleForm.date}
+                      sx={{ height: 40, borderRadius: '10px', textTransform: 'none', fontWeight: 700,
+                        background: COLORS.warning, '&:hover': { background: '#D97706' } }}>
+                      {markingLoading ? <CircularProgress size={18} color="inherit" /> : 'Marquer'}
+                    </Button>
+                  </Grid>
+                </Grid>
+
+                {/* Résultat */}
+                {markResult && (
+                  <Alert
+                    severity={markResult.action === 'added' ? 'warning' : 'success'}
+                    sx={{ borderRadius: 2, fontWeight: 600 }}
+                    onClose={() => setMarkResult(null)}>
+                    {markResult.action === 'added'
+                      ? `${selectedStudent.nom} ${selectedStudent.prenom} marqué(e) absent(e) — ${singleForm.type_seance} du ${new Date(singleForm.date + 'T12:00:00').toLocaleDateString('fr-FR')}`
+                      : `Absence supprimée pour ${selectedStudent.nom} ${selectedStudent.prenom}`
+                    }
+                  </Alert>
+                )}
+              </>
+            )}
+          </> }
+
+          {/* ── Onglet 2 : Historique ── */}
+          {absenceTab === 1 && <>
+            <Box sx={{ display: 'flex', gap: 2, mb: 3, alignItems: 'flex-end' }}>
+              <TextField select size="small" label="Spécialité" sx={{ minWidth: 260 }}
+                value={historiqueSpecialite}
+                onChange={e => { setHistoriqueSpecialite(e.target.value); loadHistorique(e.target.value); }}>
+                <MenuItem value="">-- Choisir --</MenuItem>
+                {matieres.map(m => <MenuItem key={m.id_specialite} value={m.id_specialite}>{m.nom_specialite}</MenuItem>)}
+              </TextField>
+              {historiqueLoading && <CircularProgress size={22} />}
+            </Box>
+
+            {!historiqueSpecialite && (
+              <Box sx={{ py: 6, textAlign: 'center' }}>
+                <Typography sx={{ fontSize: '2rem', mb: 1 }}>📋</Typography>
+                <Typography color="text.secondary">Sélectionnez une spécialité pour voir l'historique</Typography>
+              </Box>
+            )}
+
+            {historiqueSpecialite && !historiqueLoading && historique.length === 0 && (
+              <Box sx={{ py: 6, textAlign: 'center' }}>
+                <Typography sx={{ fontSize: '2rem', mb: 1 }}>✅</Typography>
+                <Typography color="text.secondary">Aucune absence enregistrée pour cette spécialité</Typography>
+              </Box>
+            )}
+
+            {historique.length > 0 && (
+              <Box sx={{ maxHeight: 440, overflowY: 'auto', border: '1px solid #E5E7EB', borderRadius: 2 }}>
+                {historique.map((s, i) => {
+                  const isExpanded = expandedStudent === s.id_etudiant;
+                  const absColor = s.total_absences === 0 ? '#065F46' : s.total_absences <= 2 ? '#92400E' : '#991B1B';
+                  const absBg = s.total_absences === 0 ? '#D1FAE5' : s.total_absences <= 2 ? '#FEF3C7' : '#FEE2E2';
+                  return (
+                    <Box key={s.id_etudiant}>
+                      <Box onClick={() => setExpandedStudent(isExpanded ? null : s.id_etudiant)}
+                        sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                          px: 2, py: 1.5, cursor: 'pointer',
+                          background: i % 2 === 0 ? '#FAFAFA' : '#fff',
+                          borderBottom: '1px solid #F3F4F6',
+                          '&:hover': { background: '#EFF6FF' } }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                          <Avatar sx={{ width: 34, height: 34, fontSize: '0.8rem', fontWeight: 700,
+                            background: '#EFF6FF', color: COLORS.secondary }}>
+                            {s.nom[0]}{s.prenom[0]}
+                          </Avatar>
+                          <Box>
+                            <Typography sx={{ fontWeight: 700, fontSize: '0.88rem', color: COLORS.primary }}>
+                              {s.nom} {s.prenom}
+                            </Typography>
+                            <Typography sx={{ fontSize: '0.74rem', color: '#6B7280' }}>{s.numero_etudiant}</Typography>
+                          </Box>
+                        </Box>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                          <Badge badgeContent={s.total_absences} color="error" showZero
+                            sx={{ '& .MuiBadge-badge': { fontWeight: 700 } }}>
+                            <Chip label={`${s.total_absences} absence${s.total_absences > 1 ? 's' : ''}`}
+                              size="small" sx={{ fontWeight: 700, fontSize: '0.75rem', background: absBg, color: absColor }} />
+                          </Badge>
+                          {isExpanded ? <ExpandLess sx={{ color: '#9CA3AF' }} /> : <ExpandMore sx={{ color: '#9CA3AF' }} />}
+                        </Box>
+                      </Box>
+                      <Collapse in={isExpanded}>
+                        <Box sx={{ px: 3, py: 1.5, background: '#F8FAFF', borderBottom: '1px solid #E5E7EB' }}>
+                          {s.absences.length === 0 ? (
+                            <Typography sx={{ fontSize: '0.82rem', color: '#6B7280', fontStyle: 'italic' }}>
+                              Aucune absence enregistrée
+                            </Typography>
+                          ) : (
+                            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.8 }}>
+                              {s.absences.map((a, ai) => (
+                                <Box key={ai} sx={{ display: 'flex', alignItems: 'center', gap: 1,
+                                  px: 1.5, py: 0.8, borderRadius: '10px',
+                                  background: a.justifiee ? '#D1FAE5' : '#FEE2E2',
+                                  border: `1px solid ${a.justifiee ? '#A7F3D0' : '#FECACA'}` }}>
+                                  <Typography sx={{ fontSize: '0.78rem', fontWeight: 700, minWidth: 60,
+                                    color: a.justifiee ? '#065F46' : '#991B1B' }}>
+                                    {new Date(a.date_absence).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}
+                                  </Typography>
+                                  <Chip label={a.type_seance} size="small"
+                                    sx={{ height: 20, fontSize: '0.68rem', fontWeight: 700,
+                                      background: 'rgba(0,0,0,0.08)', color: 'inherit' }} />
+                                  <Typography sx={{ fontSize: '0.75rem', fontWeight: 600, flex: 1,
+                                    color: a.justifiee ? '#065F46' : '#991B1B' }}>
+                                    {a.justifiee ? '✓ Justifiée' : '✗ Non justifiée'}
+                                  </Typography>
+                                  <Tooltip title={a.justifiee ? 'Annuler la justification' : 'Marquer comme justifiée'}>
+                                    <Button size="small" variant="outlined"
+                                      onClick={async (e) => {
+                                        e.stopPropagation();
+                                        try {
+                                          await api.patch(`/enseignant/dashboard/absences/${a.id_absence}/justifier`, { justifiee: !a.justifiee });
+                                          setHistorique(prev => prev.map(st => st.id_etudiant === s.id_etudiant
+                                            ? { ...st, absences: st.absences.map((ab, idx) => idx === ai ? { ...ab, justifiee: !ab.justifiee } : ab) }
+                                            : st
+                                          ));
+                                        } catch (err) { console.error(err); }
+                                      }}
+                                      sx={{
+                                        borderRadius: '8px', textTransform: 'none', fontWeight: 700,
+                                        fontSize: '0.72rem', py: 0.3, px: 1, minWidth: 'unset',
+                                        borderColor: a.justifiee ? '#6B7280' : '#065F46',
+                                        color: a.justifiee ? '#6B7280' : '#065F46',
+                                        '&:hover': { background: a.justifiee ? '#F3F4F6' : '#D1FAE5', borderColor: a.justifiee ? '#4B5563' : '#047857' },
+                                      }}>
+                                      {a.justifiee ? 'Annuler' : 'Justifier'}
+                                    </Button>
+                                  </Tooltip>
+                                  <Tooltip title="Supprimer cette absence">
+                                    <IconButton size="small"
+                                      onClick={async (e) => {
+                                        e.stopPropagation();
+                                        try {
+                                          await api.delete(`/enseignant/dashboard/absences/${a.id_absence}`);
+                                          setHistorique(prev => prev.map(st => st.id_etudiant === s.id_etudiant
+                                            ? { ...st, absences: st.absences.filter((_, idx) => idx !== ai), total_absences: st.total_absences - 1 }
+                                            : st
+                                          ));
+                                        } catch (err) { console.error(err); }
+                                      }}
+                                      sx={{ color: '#D1D5DB', '&:hover': { color: COLORS.danger, background: '#FEE2E2' }, borderRadius: '8px' }}>
+                                      <DeleteOutline sx={{ fontSize: 16 }} />
+                                    </IconButton>
+                                  </Tooltip>
+                                </Box>
+                              ))}
+                            </Box>
+                          )}
+                        </Box>
+                      </Collapse>
+                    </Box>
+                  );
+                })}
+              </Box>
+            )}
+          </> }
+        </DialogContent>
+
+        <DialogActions sx={{ px: 3, pb: 3, pt: 1 }}>
+          <Button onClick={() => setAbsenceDialogOpen(false)}
+            sx={{ borderRadius: '10px', textTransform: 'none', color: '#6B7280' }}>
+            Fermer
+          </Button>
+        </DialogActions>
+      </Dialog>}
     </Box>
   );
 };

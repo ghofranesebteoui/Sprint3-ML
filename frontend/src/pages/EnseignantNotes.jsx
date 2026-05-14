@@ -287,7 +287,7 @@ const EnseignantNotes = () => {
   const handleEditNote = (etudiantId, evaluationId, value) => {
     setEditedNotes({
       ...editedNotes,
-      [`${etudiantId}-${evaluationId}`]: value,
+      [`${etudiantId}|${evaluationId}`]: value,
     });
   };
 
@@ -295,9 +295,11 @@ const EnseignantNotes = () => {
     try {
       // Prepare notes data for API
       const notesToSave = Object.entries(editedNotes).map(([key, value]) => {
-        const [etudiantId, evaluationId] = key.split('-');
+        const sep = key.indexOf('|');
+        const etudiantId = key.substring(0, sep);
+        const evaluationId = key.substring(sep + 1);
         return {
-          id_etudiant: parseInt(etudiantId),
+          id_etudiant: etudiantId,
           id_evaluation: evaluationId,
           note: parseFloat(value) || null,
         };
@@ -398,15 +400,6 @@ const EnseignantNotes = () => {
     ? evaluations
     : evaluations.filter(ev => ev.id === selectedEvaluation);
 
-  // Show loading state
-  if (loading) {
-    return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <CircularProgress />
-      </Box>
-    );
-  }
-
   // ── Computed stats for Statistiques & Évolution tabs ──────────────
   const evalStats = useMemo(() => evaluations.map(ev => {
     const notes = etudiants.map(e => e.notes[ev.id]).filter(n => n !== null && n !== undefined);
@@ -446,6 +439,15 @@ const EnseignantNotes = () => {
     ];
     return tranches.map(t => ({ name: t.label, count: all.filter(n => n >= t.min && n < t.max).length }));
   }, [evaluations, etudiants]);
+
+  // Show loading state
+  if (loading) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
 
   return (
     <Box sx={{ pb: 4 }}>
@@ -830,7 +832,7 @@ const EnseignantNotes = () => {
                         </TableCell>
                         {displayedEvaluations.map((evaluation) => {
                           const note = etudiant.notes[evaluation.id];
-                          const editKey = `${etudiant.id}-${evaluation.id}`;
+                          const editKey = `${etudiant.id}|${evaluation.id}`;
                           const editedValue = editedNotes[editKey];
 
                           return (

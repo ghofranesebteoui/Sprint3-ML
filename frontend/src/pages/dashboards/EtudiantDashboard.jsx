@@ -4,10 +4,11 @@ import config from '../../config';
 import {
   Box, Grid, Card, CardContent, Typography,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
-  Chip, LinearProgress, Paper, CircularProgress, IconButton,
+  Chip, LinearProgress, Paper, CircularProgress, IconButton, Tooltip,
   Dialog, DialogContent,
 } from '@mui/material';
-import { InfoOutlined, Close, TrendingUp, TrendingDown } from '@mui/icons-material';
+import { InfoOutlined, Close, TrendingUp, TrendingDown, MenuBook, EmojiEvents, Person, EventNote } from '@mui/icons-material';
+import { useNavigate } from 'react-router-dom';
 import {
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
   LineChart, Line, XAxis, YAxis, CartesianGrid,
@@ -123,8 +124,11 @@ const InfoModal = ({ open, onClose, cfg }) => {
 
 // ── MAIN COMPONENT ─────────────────────────────────────────────────────────
 const EtudiantDashboard = () => {
+  const navigate = useNavigate();
   const [profile, setProfile]         = useState(null);
   const [dashData, setDashData]       = useState(null);
+  const [rawNotes, setRawNotes]       = useState([]);
+  const [absences, setAbsences]       = useState({ absences: [], stats: { total: 0, justifiees: 0, non_justifiees: 0 } });
   const [loading, setLoading]         = useState(true);
   const [infoModal, setInfoModal]     = useState({ open: false, key: null });
 
@@ -143,6 +147,14 @@ const EtudiantDashboard = () => {
     axios.get(`${config.apiUrl}/etudiant/dashboard`, { headers })
       .then(r => setDashData(r.data.data))
       .catch(err => console.error('Erreur données dashboard:', err));
+
+    axios.get(`${config.apiUrl}/etudiant/notes`, { headers })
+      .then(r => setRawNotes(r.data.data || []))
+      .catch(err => console.error('Erreur notes:', err));
+
+    axios.get(`${config.apiUrl}/etudiant/absences`, { headers })
+      .then(r => setAbsences(r.data.data || { absences: [], stats: { total: 0, justifiees: 0, non_justifiees: 0 } }))
+      .catch(err => console.error('Erreur absences:', err));
   }, []);
 
   if (loading) {
@@ -161,14 +173,57 @@ const EtudiantDashboard = () => {
     );
   }
 
-  // ── Données du dashboard (API ou vide) ────────────────────────────────
-  const competencesData  = dashData?.competences  || [];
-  const evolutionData    = dashData?.evolution    || [];
-  const matieres         = dashData?.matieres     || [];
-  const alertes          = dashData?.alertes      || [];
-  const nbMatieres       = dashData?.stats?.nb_matieres      || 0;
-  const semestreActuel   = dashData?.stats?.semestre_actuel  || '—';
-  const classement       = dashData?.stats?.classement       || '—';
+  // ── Calcul depuis les notes brutes (/etudiant/notes) ─────────────────
+  const matiereMap = {};
+  for (const n of rawNotes) {
+    if (!matiereMap[n.id_matiere]) {
+      matiereMap[n.id_matiere] = {
+        id: n.id_matiere, nom: n.nom_matiere, code: n.code_matiere,
+        semestre: n.semestre, sumV: 0, sumC: 0,
+      };
+    }
+    const c = parseFloat(n.coef_examen) || 1;
+    matiereMap[n.id_matiere].sumV += parseFloat(n.note) * c;
+    matiereMap[n.id_matiere].sumC += c;
+  }
+  const notesParMatiere = Object.values(matiereMap)
+    .map(m => ({ ...m, note: m.sumC > 0 ? Math.round((m.sumV / m.sumC) * 100) / 100 : 0 }))
+    .sort((a, b) => parseInt(a.semestre) - parseInt(b.semestre) || a.nom.localeCompare(b.nom));
+
+  const semMap = {};
+  for (const n of rawNotes) {
+    const s = String(n.semestre);
+    if (!semMap[s]) semMap[s] = { sum: 0, count: 0 };
+    semMap[s].sum += parseFloat(n.note);
+    semMap[s].count++;
+  }
+  const evolutionCalculee = Object.entries(semMap)
+    .sort(([a], [b]) => parseInt(a) - parseInt(b))
+    .map(([s, d]) => ({ semestre: `S${s}`, moyenne: Math.round((d.sum / d.count) * 100) / 100 }));
+
+  // ── Données finales : priorité dashData, fallback calcul local ────────
+  const alertes         = dashData?.alertes      || [];
+  const nbMatieres      = dashData?.stats?.nb_matieres     || 0;
+  const semestreActuel  = dashData?.stats?.semestre_actuel || '—';
+  const classement      = dashData?.stats?.classement      || '—';
+
+  const matieres = (dashData?.matieres?.length ? dashData.matieres : notesParMatiere.map(m => {
+    const note = m.note;
+    return {
+      nom: m.nom, code: m.code, semestre: m.semestre, note,
+      moyenneClasse: 0, ecart: '—',
+      statut: note >= 16 ? 'excellent' : note >= 14 ? 'bon' : note >= 12 ? 'correct' : 'ameliorer',
+      progression: Math.round((note / 20) * 100),
+    };
+  }));
+
+  const competencesData = (dashData?.competences?.length ? dashData.competences : notesParMatiere.map(m => ({
+    matiere: m.code || m.nom.slice(0, 6),
+    note: m.note,
+    moyenne: 0,
+  })));
+
+  const evolutionData = dashData?.evolution?.length ? dashData.evolution : evolutionCalculee;
 
   // Limites Y pour le graphe évolution
   const yMin = evolutionData.length
@@ -181,12 +236,10 @@ const EtudiantDashboard = () => {
   return (
     <Box sx={{ pb: 4 }}>
       {/* ── HEADER ─────────────────────────────────────────────────── */}
-      <Box sx={{ mb: 4, p: 3, borderRadius: 3, background: '#fff', border: '1px solid #E5E7EB',
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <Box sx={{ mb: 4, p: 3, borderRadius: 3, background: '#fff', border: '1px solid #E5E7EB', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          <Box sx={{ width: 56, height: 56, borderRadius: 2, background: '#EFF6FF',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.8rem', flexShrink: 0 }}>
-            {profile.sexe === 'HOMME' ? '👨‍🎓' : '👩‍🎓'}
+          <Box sx={{ width: 56, height: 56, borderRadius: 2, background: '#EFF6FF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.8rem', flexShrink: 0 }}>
+            {profile.sexe === 'Féminin' || profile.sexe === 'FEMME' ? '👩‍🎓' : '👨‍🎓'}
           </Box>
           <Box>
             <Typography variant="h5" sx={{ fontWeight: 800, color: '#1F2937', mb: 0.5 }}>
@@ -194,29 +247,69 @@ const EtudiantDashboard = () => {
             </Typography>
             <Typography variant="body2" sx={{ color: '#6B7280' }}>
               {profile.prenom} {profile.nom}
-              {profile.filiere && ` · ${profile.filiere}`}
-              {profile.matricule && ` · Matricule: ${profile.matricule}`}
+              {profile.etudiant?.specialite_nom && ` · ${profile.etudiant.specialite_nom}`}
             </Typography>
-            {profile.ville && (
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
+            {profile.etudiant?.etablissement_nom && (
+              <Box
+                onClick={() => navigate('/dashboard/etudiant/etablissement')}
+                sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5, cursor: 'pointer', width: 'fit-content' }}
+              >
+                <span style={{ fontSize: '0.85rem' }}>🏫</span>
+                <Typography
+                  variant="caption"
+                  sx={{
+                    color: COLORS.secondary, fontWeight: 700,
+                    textDecoration: 'underline', textDecorationColor: `${COLORS.secondary}50`,
+                    textUnderlineOffset: '3px', transition: 'all 0.2s',
+                    '&:hover': { color: COLORS.primary, textDecorationColor: COLORS.primary },
+                  }}
+                >
+                  {profile.etudiant.etablissement_nom}
+                </Typography>
+              </Box>
+            )}
+            {profile.etudiant?.ville_nom && (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.3 }}>
                 <span style={{ fontSize: '0.85rem' }}>📍</span>
                 <Typography variant="caption" sx={{ color: COLORS.primary, fontWeight: 600 }}>
-                  {profile.ville}
+                  {profile.etudiant.ville_nom}
                 </Typography>
               </Box>
             )}
           </Box>
         </Box>
 
-        <Box sx={{ textAlign: 'center', p: 2.5, borderRadius: '16px',
-          background: 'linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%)',
-          border: '1.5px solid #BFDBFE', minWidth: 120 }}>
-          <Typography variant="h3" sx={{ fontWeight: 900, color: COLORS.primary, mb: 0.3 }}>
-            {profile.moyenne_generale ?? '—'}
-          </Typography>
-          <Typography variant="caption" sx={{ color: '#6B7280', fontWeight: 600, fontSize: '0.8rem' }}>
-            Moyenne générale
-          </Typography>
+        <Box sx={{ display: 'flex', gap: 1, flexShrink: 0 }}>
+          <Tooltip title="Mes Cours">
+            <IconButton onClick={() => navigate('/dashboard/etudiant/cours')} sx={{
+              width: 44, height: 44, borderRadius: '14px',
+              background: COLORS.secondary, color: '#fff',
+              transition: 'all 0.3s ease', boxShadow: `0 3px 10px ${COLORS.secondary}40`,
+              '&:hover': { background: '#2563EB', transform: 'translateY(-2px)', boxShadow: `0 5px 16px ${COLORS.secondary}50` },
+            }}>
+              <MenuBook sx={{ fontSize: 20 }} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Mes Notes">
+            <IconButton onClick={() => navigate('/dashboard/etudiant/notes')} sx={{
+              width: 44, height: 44, borderRadius: '14px',
+              background: COLORS.success, color: '#fff',
+              transition: 'all 0.3s ease', boxShadow: `0 3px 10px ${COLORS.success}40`,
+              '&:hover': { background: '#059669', transform: 'translateY(-2px)', boxShadow: `0 5px 16px ${COLORS.success}50` },
+            }}>
+              <EmojiEvents sx={{ fontSize: 20 }} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Mon Profil">
+            <IconButton onClick={() => navigate('/dashboard/profile')} sx={{
+              width: 44, height: 44, borderRadius: '14px',
+              background: COLORS.purple, color: '#fff',
+              transition: 'all 0.3s ease', boxShadow: `0 3px 10px ${COLORS.purple}40`,
+              '&:hover': { background: '#7C3AED', transform: 'translateY(-2px)', boxShadow: `0 5px 16px ${COLORS.purple}50` },
+            }}>
+              <Person sx={{ fontSize: 20 }} />
+            </IconButton>
+          </Tooltip>
         </Box>
       </Box>
 
@@ -227,13 +320,15 @@ const EtudiantDashboard = () => {
             icon: '📚', label: 'Matières', color: COLORS.secondary,
             bg: `linear-gradient(135deg, ${COLORS.secondary}08, ${COLORS.accent}08)`,
             value: nbMatieres > 0 ? String(nbMatieres) : '—',
-            sub: semestreActuel !== '—' ? `Semestre ${semestreActuel}` : 'Aucun cours',
+            sub: semestreActuel !== '—' ? `Semestre ${semestreActuel}` : 'Toutes spécialités',
           },
           {
-            icon: '📅', label: 'Notes saisies', color: COLORS.success,
+            icon: '⭐', label: 'Moyenne générale', color: COLORS.success,
             bg: `linear-gradient(135deg, ${COLORS.success}08, ${COLORS.success}15)`,
-            value: matieres.length > 0 ? String(matieres.length) : '—',
-            sub: matieres.length > 0 ? 'matières évaluées' : 'Aucune note',
+            value: profile.etudiant?.moyenne_generale != null
+              ? `${parseFloat(profile.etudiant.moyenne_generale).toFixed(2)}`
+              : '—',
+            sub: profile.etudiant?.moyenne_generale != null ? '/20' : 'Non calculée',
           },
           {
             icon: '🏆', label: 'Classement', color: COLORS.warning,
@@ -246,11 +341,21 @@ const EtudiantDashboard = () => {
             bg: `linear-gradient(135deg, ${COLORS.purple}08, ${COLORS.purple}15)`,
             value: matieres.length > 0
               ? `${Math.round((matieres.filter(m => m.note >= 10).length / matieres.length) * 100)}%`
-              : '—',
-            sub: matieres.length > 0 ? '≥ 10/20' : 'Aucune note',
+              : profile.etudiant?.moyenne_generale != null
+                ? `${parseFloat(profile.etudiant.moyenne_generale) >= 10 ? '100' : '0'}%`
+                : '—',
+            sub: '≥ 10/20',
+          },
+          {
+            icon: '📋', label: 'Absences', color: COLORS.danger,
+            bg: `linear-gradient(135deg, ${COLORS.danger}08, ${COLORS.danger}15)`,
+            value: String(absences.stats.total),
+            sub: absences.stats.total === 0
+              ? 'Aucune absence'
+              : `${absences.stats.justifiees} justifiée${absences.stats.justifiees > 1 ? 's' : ''} · ${absences.stats.non_justifiees} non justifiée${absences.stats.non_justifiees > 1 ? 's' : ''}`,
           },
         ].map((s) => (
-          <Grid item xs={12} sm={6} md={3} key={s.label}>
+          <Grid item xs={12} sm={6} md key={s.label}>
             <Card sx={{ borderRadius: 3, border: '1.5px solid #EAF4FF', background: s.bg,
               transition: 'all 0.3s ease', '&:hover': { transform: 'translateY(-4px)', boxShadow: '0 8px 24px rgba(0,0,0,0.08)' } }}>
               <CardContent sx={{ p: 2.5 }}>
@@ -312,12 +417,12 @@ const EtudiantDashboard = () => {
 
         {/* Alertes */}
         <Grid item xs={12} lg={6}>
-          <Card sx={{ borderRadius: 3, height: '100%' }}>
-            <CardContent sx={{ p: 3 }}>
+          <Card sx={{ borderRadius: 3, height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <CardContent sx={{ p: 3, display: 'flex', flexDirection: 'column', flex: 1 }}>
               <Typography variant="h6" sx={{ fontWeight: 700, mb: 3 }}>🔔 Alertes & Notifications</Typography>
               {alertes.length > 0 ? (
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  {alertes.map((alerte, i) => (
+                  {alertes.slice(0, 3).map((alerte, i) => (
                     <Paper key={i} sx={{
                       p: 2.5,
                       borderLeft: 4,
@@ -336,7 +441,7 @@ const EtudiantDashboard = () => {
                   ))}
                 </Box>
               ) : (
-                <Box sx={{ py: 6, textAlign: 'center' }}>
+                <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
                   <Typography sx={{ fontSize: '2.5rem', mb: 1 }}>✅</Typography>
                   <Typography color="text.secondary">Aucune alerte pour le moment</Typography>
                 </Box>
@@ -526,6 +631,104 @@ const EtudiantDashboard = () => {
                       Exercices pratiques sur les bases de données
                     </Typography>
                   </Box>
+                </Box>
+              )}
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
+
+      {/* ── ROW 4: Mes Absences ─────────────────────────────────────── */}
+      <Grid container spacing={3} sx={{ mt: 0 }}>
+        <Grid item xs={12}>
+          <Card sx={{ borderRadius: 3 }}>
+            <CardContent sx={{ p: 3 }}>
+              {/* Header */}
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2.5 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                  <Box sx={{ width: 38, height: 38, borderRadius: '10px', background: `${COLORS.danger}15`,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <EventNote sx={{ color: COLORS.danger, fontSize: 20 }} />
+                  </Box>
+                  <Typography variant="h6" sx={{ fontWeight: 700 }}>📋 Mes Absences</Typography>
+                </Box>
+                {absences.stats.total > 0 && (
+                  <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                    <Chip label={`${absences.stats.total} absence${absences.stats.total > 1 ? 's' : ''}`}
+                      size="small" sx={{ background: '#FEE2E2', color: '#991B1B', fontWeight: 700 }} />
+                    <Chip label={`${absences.stats.justifiees} justifiée${absences.stats.justifiees > 1 ? 's' : ''}`}
+                      size="small" sx={{ background: '#D1FAE5', color: '#065F46', fontWeight: 700 }} />
+                    <Chip label={`${absences.stats.non_justifiees} non justifiée${absences.stats.non_justifiees > 1 ? 's' : ''}`}
+                      size="small" sx={{ background: '#FEF3C7', color: '#92400E', fontWeight: 700 }} />
+                  </Box>
+                )}
+              </Box>
+
+              {/* Empty state */}
+              {absences.absences.length === 0 ? (
+                <Box sx={{ py: 6, textAlign: 'center' }}>
+                  <Typography sx={{ fontSize: '2.5rem', mb: 1 }}>✅</Typography>
+                  <Typography sx={{ fontWeight: 700, color: '#374151' }}>Aucune absence enregistrée</Typography>
+                  <Typography color="text.secondary" sx={{ fontSize: '0.88rem', mt: 0.5 }}>
+                    Continuez sur cette lancée !
+                  </Typography>
+                </Box>
+              ) : (
+                <Box sx={{ border: '1px solid #E5E7EB', borderRadius: 2, overflow: 'hidden' }}>
+                  {absences.absences.map((a, i) => {
+                    const dateStr = new Date(a.date_absence).toLocaleDateString('fr-FR', {
+                      weekday: 'short', day: '2-digit', month: 'short', year: 'numeric'
+                    });
+                    return (
+                      <Box key={a.id_absence} sx={{
+                        display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap',
+                        px: 2.5, py: 1.8,
+                        background: a.justifiee
+                          ? (i % 2 === 0 ? '#F0FDF4' : '#FAFFF9')
+                          : (i % 2 === 0 ? '#FFF5F5' : '#FFFAFA'),
+                        borderBottom: i < absences.absences.length - 1 ? '1px solid #F3F4F6' : 'none',
+                        borderLeft: `4px solid ${a.justifiee ? '#10B981' : '#EF4444'}`,
+                        transition: 'background 0.15s',
+                        '&:hover': { background: a.justifiee ? '#DCFCE7' : '#FEE2E2' },
+                      }}>
+                        {/* Date */}
+                        <Typography sx={{ fontSize: '0.85rem', fontWeight: 700, minWidth: 130,
+                          color: a.justifiee ? '#065F46' : '#991B1B' }}>
+                          {dateStr}
+                        </Typography>
+
+                        {/* Type de séance */}
+                        <Chip label={a.type_seance} size="small"
+                          sx={{ fontWeight: 700, fontSize: '0.75rem',
+                            background: a.justifiee ? '#D1FAE5' : '#FEE2E2',
+                            color: a.justifiee ? '#065F46' : '#991B1B' }} />
+
+                        {/* Spécialité */}
+                        <Typography sx={{ fontSize: '0.85rem', color: '#4B5563', fontWeight: 600, flex: 1 }}>
+                          {a.nom_specialite}
+                          {a.semestre ? ` — S${a.semestre}` : ''}
+                        </Typography>
+
+                        {/* Enseignant */}
+                        {a.enseignant_nom && (
+                          <Typography sx={{ fontSize: '0.78rem', color: '#6B7280' }}>
+                            👤 {a.enseignant_nom}
+                          </Typography>
+                        )}
+
+                        {/* Statut */}
+                        <Chip
+                          label={a.justifiee ? '✓ Justifiée' : '✗ Non justifiée'}
+                          size="small"
+                          sx={{
+                            fontWeight: 700, fontSize: '0.75rem',
+                            background: a.justifiee ? '#D1FAE5' : '#FEF3C7',
+                            color: a.justifiee ? '#065F46' : '#92400E',
+                          }}
+                        />
+                      </Box>
+                    );
+                  })}
                 </Box>
               )}
             </CardContent>

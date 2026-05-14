@@ -641,8 +641,10 @@ exports.getSpecialitesByEtablissement = async (req, res) => {
         COALESCE(n.nom_niveau, 'Non défini') as niveau,
         d.nom_departement,
         d.code_departement,
-        (SELECT COUNT(*) FROM etudiant e WHERE e.id_specialite = s.id_specialite) as nombre_etudiants,
-        0 as taux_remplissage
+        (SELECT COUNT(*) FROM etudiant e WHERE e.id_specialite = s.id_specialite) AS nombre_etudiants,
+        LEAST(100, ROUND(
+          (SELECT COUNT(*) FROM etudiant e WHERE e.id_specialite = s.id_specialite)::numeric / 100 * 100
+        ))::integer AS taux_remplissage
       FROM specialite s
       INNER JOIN niveau n ON s.id_niveau = n.id_niveau
       INNER JOIN departement d ON n.id_departement = d.id_departement
